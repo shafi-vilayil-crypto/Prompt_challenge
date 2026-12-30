@@ -33,7 +33,12 @@ export type Submission = {
 
 export type LeaderRow = { player_id: string; name: string; total: number; rounds: number };
 
-export type Question = { id: string; text: string; created_at: string };
+export type Question = {
+  id: string;
+  text: string;
+  category?: string | null; // missing until supabase/004_question_categories.sql has run
+  created_at: string;
+};
 
 export async function latestRound(): Promise<Round | null> {
   const { data, error } = await supabase

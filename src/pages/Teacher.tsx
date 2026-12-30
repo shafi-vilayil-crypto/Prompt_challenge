@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import type { Session } from '@supabase/supabase-js';
 import {
   friendly, latestRound, leaderboard, supabase,
-  type LeaderRow, type Question, type Round, type Submission,
+  type LeaderRow, type Round, type Submission,
 } from '../lib/supabase';
 import { syncClock, useSecondsLeft } from '../lib/clock';
 import { usePoll } from '../lib/usePoll';
@@ -24,13 +24,18 @@ import {
 } from '../lib/budget';
 import { Brand } from './Student';
 import { Pager, paginate } from '../components/Pager';
-import { SAMPLE_QUESTIONS } from '../lib/sampleQuestions';
+import { CATEGORIES, type CategoryId } from '../lib/sampleQuestions';
+import { categoryName, categoryOf, filterQuestions, useQuestions, type CategoryFilter, type QuestionBank } from '../lib/questions';
+import { CategoryTabs } from '../components/CategoryTabs';
 import { RainBackground } from '../components/RainBackground';
 import { Confetti } from '../components/Confetti';
 import { Podium } from '../components/Podium';
 import { TimerRing } from '../components/TimerRing';
 
-type Tab = 'run' | 'screen' | 'questions';
+type Tab = 'run' | 'screen' | 'questions' | 'settings';
+const TABS: { id: Tab; name: string }[] = [
+  { id: 'run', name: 'Game' }, { id: 'screen', name: 'Projector' }, { id: 'questions', name: 'Questions' }, { id: 'settings', name: 'Settings' },
+];
 type Marks = Record<string, { parts: string[]; bonus: number }>;
 
 const DURATIONS = [60, 120, 180, 300];
@@ -46,11 +51,14 @@ export default function Teacher() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // Checked once per account. Supabase sends a new session object each time the browser tab regains focus;
+  // checking again then would restart the screen and lose the teacher's unsaved scores.
+  const userId = session?.user.id;
   useEffect(() => {
     setIsTeacher(null);
-    if (!session) return;
+    if (!userId) return;
     supabase.rpc('is_teacher').then(({ data }) => setIsTeacher(Boolean(data)));
-  }, [session]);
+  }, [userId]);
 
   if (!ready) return <main className="page narrow"><p className="muted">Loading…</p></main>;
   if (!session) return <Login />;
@@ -142,23 +150,30 @@ function Console() {
   const scoring = useMarks(round, subs, aiState.results);
 
   return (
-    <main className={`page${tab === 'screen' ? ' screen-page' : ''}`}>
+    <main className={`page teacher${tab === 'screen' ? ' screen-page' : ''}`}>
       <Brand>
         <nav className="tabs" aria-label="Teacher sections">
-          {(['run', 'screen', 'questions'] as Tab[]).map((t) => (
-            <button key={t} type="button" className={`tab${tab === t ? ' active' : ''}`} aria-current={tab === t} onClick={() => setTab(t)}>
-              {t === 'run' ? 'Run the game' : t === 'screen' ? 'Projector' : 'Questions'}
+          {TABS.map((t) => (
+            <button key={t.id} type="button" className={`tab${tab === t.id ? ' active' : ''}`} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+              {t.name}
             </button>
           ))}
-          <button className="tab" type="button" onClick={() => supabase.auth.signOut()}>Log out</button>
         </nav>
+        <button className="link logout" type="button" onClick={() => supabase.auth.signOut()}>Log out</button>
       </Brand>
       {offline && <p className="banner">Can't reach Supabase. Check the internet; it retries every 2 seconds.</p>}
       {tab === 'run' && (
-        <Run round={round} subs={subs} board={board} refresh={refresh} open={open} ai={ai} setAi={setAi} claude={claude} setClaude={setClaude} aiState={aiState} scoring={scoring} />
+        <Run round={round} subs={subs} board={board} refresh={refresh} open={open} aiOn={aiReady(ai, claude)} aiState={aiState} scoring={scoring} openSettings={() => setTab('settings')} />
       )}
       {tab === 'screen' && <Projector round={round} subs={subs} board={board} />}
       {tab === 'questions' && <Questions />}
+      {tab === 'settings' && (
+        <div className="settings">
+          <AiSettingsCard ai={ai} setAi={setAi} />
+          {ai.enabled && <ClaudeCard claude={claude} setClaude={setClaude} />}
+          <ClearAll refresh={refresh} />
+        </div>
+      )}
     </main>
   );
 }
@@ -322,40 +337,47 @@ function useMarks(round: Round | null, subs: Submission[], aiResults: Record<str
 
 type RunProps = {
   round: Round | null; subs: Submission[]; board: LeaderRow[]; refresh: () => Promise<void>; open: boolean;
-  ai: AiSettings; setAi: (s: AiSettings) => void; claude: ClaudeSettings; setClaude: (s: ClaudeSettings) => void;
-  aiState: AiState; scoring: ScoringState;
+  aiOn: boolean; aiState: AiState; scoring: ScoringState; openSettings: () => void;
 };
 
-function Run({ round, subs, board, refresh, open, ai, setAi, claude, setClaude, aiState, scoring }: RunProps) {
-
+function Run({ round, subs, board, refresh, open, aiOn, aiState, scoring, openSettings }: RunProps) {
+  // Between rounds the next round comes first; during one, scoring does.
+  const idle = !round || round.published;
+  const start = <StartRound key="start" open={open} folded={!idle} refresh={refresh} />;
+  const score = round && (round.published || !open || subs.length > 0) && (
+    <Scoring key={round.id} round={round} subs={subs} refresh={refresh} open={open} aiOn={aiOn} aiState={aiState} scoring={scoring} />
+  );
   return (
     <div className="grid-2">
-      <div className="stack">
+      <div className="stack gap-lg">
         {round && (
-          <section className="card stack">
+          <section className="card stack" key="now">
             <div className="row between">
-              <span className="eyebrow">{round.published ? 'Scores published' : open ? 'Round open' : 'Round closed, ready to score'}</span>
+              <span className={`status ${round.published ? 'done' : open ? 'live' : 'wait'}`}>
+                {round.published ? 'Scores published' : open ? 'Round open' : 'Ready to score'}
+              </span>
               {!round.published && <Timer endsAt={round.ends_at} />}
             </div>
             <h2 className="question">{round.question}</h2>
-            <p className="muted">Method: <strong>{getMethod(round.method).name.en}</strong> · {subs.length} {subs.length === 1 ? 'prompt' : 'prompts'} received</p>
+            <p className="muted">{getMethod(round.method).name.en} · {subs.length} {subs.length === 1 ? 'prompt' : 'prompts'}</p>
             {open && <RoundButtons round={round} refresh={refresh} />}
           </section>
         )}
-        {round && (round.published || !open || subs.length > 0) && (
-          <Scoring key={round.id} round={round} subs={subs} refresh={refresh} open={open} aiOn={aiReady(ai, claude)} aiState={aiState} scoring={scoring} />
-        )}
-        <StartRound open={open} refresh={refresh} />
+        {idle ? [start, score] : [score, start]}
       </div>
-      <div className="stack">
-        <AiSettingsCard ai={ai} setAi={setAi} />
-        {ai.enabled && <ClaudeCard claude={claude} setClaude={setClaude} />}
+      <aside className="stack gap-lg">
+        <section className="card row between">
+          <div className="stack tight">
+            <h2>AI scoring</h2>
+            <p className="muted small">{aiOn ? 'On. New prompts are scored as they arrive.' : 'Off. Prompts get the word check only.'}</p>
+          </div>
+          <button className="btn small" type="button" onClick={openSettings}>{aiOn ? 'Settings' : 'Set up'}</button>
+        </section>
         <section className="card stack">
           <h2>Leaderboard</h2>
           <Leaderboard rows={board} limit={50} />
         </section>
-        <ClearAll refresh={refresh} />
-      </div>
+      </aside>
     </div>
   );
 }
@@ -379,8 +401,9 @@ function RoundButtons({ round, refresh }: { round: Round; refresh: () => Promise
   );
 }
 
-function StartRound({ open, refresh }: { open: boolean; refresh: () => Promise<void> }) {
-  const [questions, setQuestions] = useState<Question[]>([]);
+function StartRound({ open, folded, refresh }: { open: boolean; folded: boolean; refresh: () => Promise<void> }) {
+  const bank = useQuestions();
+  const [category, setCategory] = useState<CategoryFilter>('all');
   const [picked, setPicked] = useState('');
   const [seconds, setSeconds] = useState(120);
   const [methodId, setMethodId] = useState(DEFAULT_METHOD);
@@ -390,15 +413,8 @@ function StartRound({ open, refresh }: { open: boolean; refresh: () => Promise<v
   const [confirming, setConfirming] = useState(false);
   const [search, setSearch] = useState('');
   const [qPage, setQPage] = useState(0);
-  const filtered = questions.filter((q) => q.text.toLowerCase().includes(search.trim().toLowerCase()));
+  const filtered = filterQuestions(bank.list, category, search);
   const { pageItems, pages, page } = paginate(filtered, qPage, 6);
-
-  useEffect(() => {
-    supabase.from('questions').select('*').order('created_at').then(({ data, error }) => {
-      if (error) setError(friendly(error));
-      setQuestions((data ?? []) as Question[]);
-    });
-  }, []);
 
   async function start() {
     if (open && !confirming) { setConfirming(true); setTimeout(() => setConfirming(false), 4000); return; }
@@ -415,16 +431,22 @@ function StartRound({ open, refresh }: { open: boolean; refresh: () => Promise<v
   }
 
   return (
-    <section className="card stack">
-      <h2>Start a new round</h2>
-      {questions.length === 0 && <p className="muted">No questions yet. Add some in the Questions tab, or type one below.</p>}
-      {questions.length > 6 && (
+    <details className="card start-card" open={!folded} key={folded ? 'folded' : 'open'}>
+      <summary><h2>{folded ? 'Start another round' : 'Start a new round'}</h2></summary>
+      <div className="stack gap-lg">
+      <fieldset className="step stack">
+      <legend>Question</legend>
+      <CategoryTabs list={bank.list} value={category} onChange={(c) => { setCategory(c); setQPage(0); }} />
+      {bank.list.length > 6 && (
         <input
-          id="q-search" className="input" type="search" value={search} placeholder={`Search ${questions.length} questions`}
+          id="q-search" className="input" type="search" value={search} placeholder="Search questions" aria-label="Search questions"
           onChange={(e) => { setSearch(e.target.value); setQPage(0); }}
         />
       )}
-      {search && filtered.length === 0 && <p className="muted small">No question matches "{search}".</p>}
+      {bank.loaded && filtered.length === 0 && (
+        <p className="muted small">{search ? `No question matches "${search}".` : 'No questions here yet. Add the ready-made ones, or type your own below.'}</p>
+      )}
+      {category !== 'all' && !search && <AddSamples bank={bank} category={category} />}
       <div className="question-picks" role="radiogroup" aria-label="Question">
         {pageItems.map((q) => (
           <button
@@ -440,9 +462,11 @@ function StartRound({ open, refresh }: { open: boolean; refresh: () => Promise<v
         ))}
       </div>
       <Pager page={page} pages={pages} onPage={setQPage} />
-      <label className="label" htmlFor="custom-q">Or type a question</label>
-      <input id="custom-q" className="input" value={picked} maxLength={300} onChange={(e) => setPicked(e.target.value)} placeholder="Ask AI to…" />
-      <span className="label">Prompting method</span>
+      <label className="label" htmlFor="custom-q">Your question</label>
+      <input id="custom-q" className="input" value={picked} maxLength={300} onChange={(e) => setPicked(e.target.value)} placeholder="Pick one above, or type: Ask AI to…" />
+      </fieldset>
+      <fieldset className="step stack">
+      <legend>Prompting method</legend>
       <div className="method-picks" role="radiogroup" aria-label="Prompting method">
         {METHODS.map((m) => (
           <button key={m.id} type="button" role="radio" aria-checked={methodId === m.id} className={`pill${methodId === m.id ? ' on' : ''}`} onClick={() => setMethodId(m.id)}>
@@ -450,12 +474,16 @@ function StartRound({ open, refresh }: { open: boolean; refresh: () => Promise<v
           </button>
         ))}
       </div>
-      <div className="row between wrap">
-        <span className="muted small">Students see this card under the question.</span>
-        <LangToggle lang={preview} onChange={setPreview} />
-      </div>
-      <MethodCard method={getMethod(methodId)} lang={preview} heading="Method" showExample />
-      <span className="label">Time</span>
+      <details className="preview">
+        <summary>What players see</summary>
+        <div className="stack">
+          <LangToggle lang={preview} onChange={setPreview} />
+          <MethodCard method={getMethod(methodId)} lang={preview} heading="Method" showExample />
+        </div>
+      </details>
+      </fieldset>
+      <fieldset className="step stack">
+      <legend>Time</legend>
       <div className="row wrap">
         {DURATIONS.map((s) => (
           <button key={s} type="button" className={`pill${seconds === s ? ' on' : ''}`} aria-pressed={seconds === s} onClick={() => setSeconds(s)}>
@@ -463,11 +491,35 @@ function StartRound({ open, refresh }: { open: boolean; refresh: () => Promise<v
           </button>
         ))}
       </div>
-      <button className="btn primary big" type="button" disabled={busy || picked.trim().length < 3} onClick={start}>
-        {busy ? 'Starting…' : confirming ? 'Tap again: this closes the open round' : 'Start round'}
+      </fieldset>
+      <div className="action-bar">
+        <button className="btn primary big" type="button" disabled={busy || picked.trim().length < 3} onClick={start}>
+          {busy ? 'Starting…' : confirming ? 'Tap again: this closes the open round' : 'Start round'}
+        </button>
+        {(error || bank.error) && <p className="error" role="alert">{error || bank.error}</p>}
+      </div>
+      </div>
+    </details>
+  );
+}
+
+const NEEDS_CATEGORY_UPDATE = 'To save your own questions under Teacher training, run supabase/004_question_categories.sql once in the Supabase SQL Editor.';
+
+/** One button that adds a category's ready-made questions. Hidden once they're all in the bank. */
+function AddSamples({ bank, category }: { bank: QuestionBank; category: CategoryId }) {
+  const [busy, setBusy] = useState(false);
+  const missing = bank.missing(category);
+  if (!bank.loaded || !missing.length) return null;
+  return (
+    <div className="sample-box">
+      <div className="stack tight">
+        <strong>{categoryName(category)}</strong>
+        <p className="muted small">{CATEGORIES.find((c) => c.id === category)!.about}</p>
+      </div>
+      <button className="btn" type="button" disabled={busy} onClick={async () => { setBusy(true); await bank.add(missing, category); setBusy(false); }}>
+        {busy ? 'Adding…' : `Add ${missing.length} questions`}
       </button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </section>
+    </div>
   );
 }
 
@@ -541,9 +593,7 @@ function Scoring({ round, subs, refresh, open, aiOn, aiState, scoring }: {
     <section className="card stack">
       <div className="row between wrap">
         <h2>Score the prompts</h2>
-        <span className="muted small">
-          {method.name.en} · {aiOn ? 'AI checks each prompt against the question' : 'word check only (AI scoring is off)'}. Tap a part to change it.
-        </span>
+        <span className="muted small">Tap a part to change it.</span>
       </div>
       {aiOn && (
         <div className="row wrap">
@@ -562,7 +612,6 @@ function Scoring({ round, subs, refresh, open, aiOn, aiState, scoring }: {
         </p>
       )}
       {aiState.note && <p className="muted small" role="status">{aiState.note}</p>}
-      {armed && <p className="error" role="alert">{pending} {pending === 1 ? 'prompt has' : 'prompts have'} only the word check, which can't tell if a prompt fits the question. Press "Score with AI" first, or tap again to publish anyway.</p>}
       <ul className="sub-list">
         {ordered.map((s) => {
           const m = marks[s.id] ?? { parts: [], bonus: 0 };
@@ -573,7 +622,6 @@ function Scoring({ round, subs, refresh, open, aiOn, aiState, scoring }: {
                 <span className="sub-score">{scoreOf(method, m.parts, 0)}<span className="muted small"> / {max}{m.bonus > 0 ? ` +${m.bonus} bonus` : ''}</span></span>
               </div>
               <blockquote className="quote">{s.prompt}</blockquote>
-              <span className="muted small">≈ {estimateTokens(s.prompt)} tokens</span>
               {aiState.results[s.id]?.comment || s.feedback ? (
                 <p className="ai-comment">
                   <span className={`ai-tag${aiState.results[s.id]?.by === 'claude' ? ' claude' : ''}`}>
@@ -582,7 +630,7 @@ function Scoring({ round, subs, refresh, open, aiOn, aiState, scoring }: {
                   {aiState.results[s.id]?.comment || s.feedback}
                 </p>
               ) : (
-                <span className="word-tag">{aiOn && aiState.busy ? 'AI is reading this…' : 'Word check only'}</span>
+                aiOn && <span className="word-tag">{aiState.busy ? 'AI is reading this…' : 'Word check only'}</span>
               )}
               <PartChips
                 method={method}
@@ -591,23 +639,28 @@ function Scoring({ round, subs, refresh, open, aiOn, aiState, scoring }: {
                 onToggle={(id) => update(s.id, (x) => ({ ...x, parts: x.parts.includes(id) ? x.parts.filter((p) => p !== id) : [...x.parts, id] }))}
               />
               <div className="row wrap">
-                <span className="muted small">Creativity bonus</span>
+                <span className="muted small">Bonus</span>
                 {Array.from({ length: MAX_BONUS + 1 }, (_, b) => (
                   <button key={b} type="button" className={`pill small${m.bonus === b ? ' on' : ''}`} aria-pressed={m.bonus === b} onClick={() => update(s.id, (x) => ({ ...x, bonus: b }))}>
                     {b === 0 ? 'None' : `+${b}`}
                   </button>
                 ))}
+                <span className="muted small push">≈ {estimateTokens(s.prompt)} tokens</span>
               </div>
             </li>
           );
         })}
       </ul>
-      <button className="btn primary big" type="button" disabled={busy || action.disabled} onClick={action.onClick}>
-        {busy ? 'Working…' : action.label}
-      </button>
-      {!round.published && <p className="muted small">Publishing also closes the round, so late prompts can't come in.</p>}
-      {saved && <p className="success">Scores published. Students see them now.</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {(!round.published || dirty) && (
+        <div className="action-bar">
+          <button className="btn primary big" type="button" disabled={busy || action.disabled} onClick={action.onClick}>
+            {busy ? 'Working…' : action.label}
+          </button>
+          {armed && <p className="error small" role="alert">{pending} {pending === 1 ? 'prompt has' : 'prompts have'} only the word check, which can't tell if a prompt fits the question.</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+        </div>
+      )}
+      {saved && !dirty && <p className="success" role="status">Scores published. Everyone can see them now.</p>}
     </section>
   );
 }
@@ -969,82 +1022,78 @@ function Projector({ round, subs, board }: { round: Round | null; subs: Submissi
 // ───────────── Questions ─────────────
 
 function Questions() {
-  const [list, setList] = useState<Question[]>([]);
+  const bank = useQuestions();
+  const [category, setCategory] = useState<CategoryFilter>('all');
+  const [search, setSearch] = useState('');
   const [text, setText] = useState('');
-  const [error, setError] = useState('');
+  const [newCategory, setNewCategory] = useState<CategoryId>('classroom');
   const [note, setNote] = useState('');
-  const [adding, setAdding] = useState(false);
   const [qPage, setQPage] = useState(0);
-  const { pageItems, pages, page } = paginate(list, qPage, 10);
-  const missing = SAMPLE_QUESTIONS.filter((q) => !list.some((x) => x.text.trim() === q));
+  const { pageItems, pages, page } = paginate(filterQuestions(bank.list, category, search), qPage, 10);
 
-  const load = async () => {
-    const { data, error } = await supabase.from('questions').select('*').order('created_at');
-    if (error) setError(friendly(error));
-    setList((data ?? []) as Question[]);
-  };
-  useEffect(() => { load(); }, []);
-
-  async function addSamples() {
-    if (!missing.length) return;
-    setAdding(true);
-    setError('');
-    const { error } = await supabase.from('questions').insert(missing.map((q) => ({ text: q })));
-    setAdding(false);
-    if (error) { setError(friendly(error)); return; }
-    setNote(`Added ${missing.length} questions.`);
-    await load();
+  function show(c: CategoryFilter) {
+    setCategory(c);
+    setQPage(0);
+    if (c !== 'all') setNewCategory(c); // adding while looking at a category adds to it
   }
 
   return (
-    <section className="card stack narrow-card">
-      <div className="row between wrap">
-        <h2>Question bank</h2>
-        <span className="muted small">{list.length} questions</span>
-      </div>
-      <form
-        className="row"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (text.trim().length < 3) return;
-          const { error } = await supabase.from('questions').insert({ text: text.trim() });
-          if (error) { setError(friendly(error)); return; }
-          setText('');
-          setError('');
-          await load();
-          setQPage(Number.MAX_SAFE_INTEGER); // show the last page, where the new question is
-        }}
-      >
-        <input id="new-q" className="input" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder="Ask AI to…" />
-        <button className="btn primary" type="submit" disabled={text.trim().length < 3}>Add</button>
-      </form>
-      {missing.length > 0 && (
-        <div className="sample-box">
-          <p className="small">{missing.length} ready-made questions (science, maths, environment, Kerala, study skills; English and Malayalam) aren't in your bank yet.</p>
-          <button className="btn" type="button" disabled={adding} onClick={addSamples}>{adding ? 'Adding…' : `Add ${missing.length} sample questions`}</button>
-        </div>
+    <div className="stack gap-lg narrow-card">
+      <section className="card stack">
+        <h2>Add a question</h2>
+        <form
+          className="add-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (text.trim().length < 3) return;
+            const { ok, categorySaved } = await bank.add([text.trim()], newCategory);
+            if (!ok) return;
+            setText('');
+            setSearch('');
+            const landed = categorySaved ? newCategory : 'classroom';
+            setNote(landed === newCategory ? `Added to ${categoryName(landed)}.` : `Added to Classroom. ${NEEDS_CATEGORY_UPDATE}`);
+            setCategory(landed);
+            setQPage(Number.MAX_SAFE_INTEGER); // the last page, where the new question is
+          }}
+        >
+          <input id="new-q" className="input" aria-label="New question" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder="Ask AI to…" />
+          <select id="new-q-category" className="input" aria-label="Category" value={newCategory} onChange={(e) => setNewCategory(e.target.value as CategoryId)}>
+            {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <button className="btn primary" type="submit" disabled={text.trim().length < 3}>Add</button>
+        </form>
+        {note && <p className="success small" role="status">{note}</p>}
+        {bank.error && <p className="error" role="alert">{bank.error}</p>}
+      </section>
+
+      {CATEGORIES.some((c) => bank.missing(c.id).length > 0) && bank.loaded && (
+        <section className="card stack">
+          <h2>Ready-made questions</h2>
+          {CATEGORIES.map((c) => <AddSamples key={c.id} bank={bank} category={c.id} />)}
+        </section>
       )}
-      {note && <p className="success small">{note}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <ul className="q-list">
-        {pageItems.map((q) => (
-          <li key={q.id} className="row between">
-            <span>{q.text}</span>
-            <button
-              className="btn small"
-              type="button"
-              onClick={async () => {
-                const { error } = await supabase.from('questions').delete().eq('id', q.id);
-                if (error) setError(friendly(error));
-                load();
-              }}
-            >
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      <Pager page={page} pages={pages} onPage={setQPage} />
-    </section>
+
+      <section className="card stack">
+        <h2>Question bank</h2>
+        <CategoryTabs list={bank.list} value={category} onChange={show} />
+        <input
+          id="bank-search" className="input" type="search" value={search} placeholder="Search questions" aria-label="Search questions"
+          onChange={(e) => { setSearch(e.target.value); setQPage(0); }}
+        />
+        {bank.loaded && pageItems.length === 0 && <p className="muted">{search ? `No question matches "${search}".` : 'No questions here yet.'}</p>}
+        <ul className="q-list">
+          {pageItems.map((q) => (
+            <li key={q.id}>
+              <div className="stack tight">
+                <span>{q.text}</span>
+                {category === 'all' && <span className={`tag ${categoryOf(q)}`}>{categoryName(categoryOf(q))}</span>}
+              </div>
+              <button className="btn small" type="button" aria-label={`Remove: ${q.text}`} onClick={() => bank.remove(q.id)}>Remove</button>
+            </li>
+          ))}
+        </ul>
+        <Pager page={page} pages={pages} onPage={setQPage} />
+      </section>
+    </div>
   );
 }
