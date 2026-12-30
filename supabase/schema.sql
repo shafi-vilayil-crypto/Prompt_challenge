@@ -12,6 +12,7 @@ create table public.teachers (
 create table public.questions (
   id uuid primary key default gen_random_uuid(),
   text text not null check (char_length(btrim(text)) between 3 and 300),
+  category text check (category ~ '^[a-z_]{2,30}$'),  -- 'classroom' or 'teacher_training'; empty means classroom
   created_at timestamptz not null default now()
 );
 

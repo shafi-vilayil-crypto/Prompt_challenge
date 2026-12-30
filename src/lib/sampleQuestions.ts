@@ -1,7 +1,14 @@
-// Ready-made questions the teacher can add to the bank with one button (Questions tab).
-// A mix of subjects, English and Malayalam, suited to different prompting methods.
+// Ready-made questions, by category, that the teacher can add to the bank with one button (Questions tab).
+// English and Malayalam, suited to different prompting methods.
 
-export const SAMPLE_QUESTIONS: string[] = [
+export type CategoryId = 'classroom' | 'teacher_training';
+
+export const CATEGORIES: { id: CategoryId; name: string; about: string }[] = [
+  { id: 'classroom', name: 'Classroom', about: 'For students: science, maths, environment, Kerala and study skills.' },
+  { id: 'teacher_training', name: 'Teacher training', about: 'For teachers: lesson plans, assessment, inclusion, parents and safe use of AI.' },
+];
+
+const CLASSROOM: string[] = [
   'Ask AI to explain photosynthesis to a 6th class student using a kitchen example.',
   'Ask AI to make a 10-day plan to learn the multiplication tables from 11 to 20.',
   'Ask AI to write a short story about a raindrop that becomes a cloud.',
@@ -39,3 +46,38 @@ export const SAMPLE_QUESTIONS: string[] = [
   'തെങ്ങിനെ ഉദാഹരണമാക്കി ചെടിയുടെ ഭാഗങ്ങൾ വിശദീകരിക്കാൻ AI-യോട് ആവശ്യപ്പെടുക.',
   'നിങ്ങളുടെ സ്കൂൾ ബസ് ഡ്രൈവർക്ക് ഒരു നന്ദി കത്ത് എഴുതാൻ AI-യോട് ആവശ്യപ്പെടുക.',
 ];
+
+const TEACHER_TRAINING: string[] = [
+  // Planning
+  'Ask AI to write a 40-minute lesson plan on photosynthesis for class 7, with a starter, an activity and an exit question.',
+  'Ask AI to plan one week of English reading lessons for class 5, with a clear goal for each day.',
+  'Ask AI for 3 ways to start a lesson on fractions that get every student thinking in the first 5 minutes.',
+  'Ask AI for a group activity on the water cycle for 45 students, using only paper, pens and the blackboard.',
+  // Explaining and differentiating
+  'Ask AI to explain electric current at three levels: for a struggling student, an average student and an advanced student.',
+  'Ask AI to list common mistakes students make when adding fractions, and how to correct each one.',
+  'Ask AI to rewrite a difficult textbook paragraph in simple English for students who studied in Malayalam medium.',
+  'Ask AI for ways to include a student with low vision in a map-reading lesson.',
+  // Assessment and feedback
+  'Ask AI to make a 20-mark question paper on the Indian freedom struggle for class 8, with easy, medium and hard questions.',
+  'Ask AI to create a rubric for marking a class 9 science project out of 20.',
+  'Ask AI for 5 quick ways to check understanding before the bell, without a written test.',
+  'Ask AI to write kind, specific feedback for a student whose essay has good ideas but many spelling mistakes.',
+  // Classroom and parents
+  'Ask AI for a plan to calm a noisy class of 45 students after lunch, without punishment.',
+  'Ask AI to write a message to parents about a student who is often absent, in a caring and respectful tone.',
+  'Ask AI to help you prepare for a parent meeting about falling marks: what to say, what to ask and what to agree.',
+  'Ask AI to write a role-play between a teacher and a shy student who never answers in class.',
+  // Using AI well
+  'Ask AI to write 5 classroom rules for students on using AI honestly in homework.',
+  'Ask AI for a checklist teachers can use to check facts in an AI answer before teaching it.',
+  // Malayalam
+  'ഏഴാം ക്ലാസിലെ പ്രകാശസംശ്ലേഷണം എന്ന പാഠത്തിന് 40 മിനിറ്റിന്റെ ഒരു പാഠാസൂത്രണം തയ്യാറാക്കാൻ AI-യോട് ആവശ്യപ്പെടുക.',
+  'ഭിന്നസംഖ്യകൾ പഠിക്കാൻ പ്രയാസമുള്ള കുട്ടികൾക്കായി ഒരു ലളിതമായ ക്ലാസ് പ്രവർത്തനം നിർദ്ദേശിക്കാൻ AI-യോട് ആവശ്യപ്പെടുക.',
+  'എട്ടാം ക്ലാസ് സയൻസ് പരീക്ഷയ്ക്ക് 20 മാർക്കിന്റെ ഒരു ചോദ്യപേപ്പർ തയ്യാറാക്കാൻ AI-യോട് ആവശ്യപ്പെടുക.',
+  'പതിവായി ക്ലാസിൽ വരാത്ത കുട്ടിയുടെ രക്ഷിതാവിന് സൗമ്യമായ ഒരു സന്ദേശം എഴുതാൻ AI-യോട് ആവശ്യപ്പെടുക.',
+  'വിദ്യാർത്ഥികളുടെ പ്രോജക്റ്റിന് മാർക്ക് നൽകാനുള്ള ഒരു മൂല്യനിർണ്ണയ പട്ടിക ഉണ്ടാക്കാൻ AI-യോട് ആവശ്യപ്പെടുക.',
+  'ക്ലാസിൽ സംസാരിക്കാൻ മടിയുള്ള കുട്ടികളെ പങ്കെടുപ്പിക്കാനുള്ള 5 വഴികൾ AI-യോട് ചോദിക്കുക.',
+];
+
+export const SAMPLES: Record<CategoryId, string[]> = { classroom: CLASSROOM, teacher_training: TEACHER_TRAINING };

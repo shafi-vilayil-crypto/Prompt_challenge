@@ -26,9 +26,15 @@ The teacher adds a 0–3 creativity bonus. The most a prompt can score is (parts
 
 The app ticks the parts by looking for words in English and Malayalam, so it can be wrong. The teacher taps a part to change it. The database works out the final score from the parts the teacher accepted.
 
+## Question categories
+
+The question bank has two categories: **Classroom** (for students) and **Teacher training** (lesson plans, question papers, rubrics, inclusion, parents, safe use of AI). Each has ready-made questions in English and Malayalam, added with one button. Pick a category when you start a round, or in **Questions**.
+
+Projects set up before this update: run [`supabase/004_question_categories.sql`](supabase/004_question_categories.sql) once, so questions you type yourself can be saved under Teacher training. The ready-made ones work without it.
+
 ## AI scoring with Gemini (optional)
 
-In **Run the game → AI scoring**, the teacher switches AI on and pastes a free Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), then presses **Save and test**.
+In **Settings → AI scoring**, the teacher switches AI on and pastes a free Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), then presses **Save and test**.
 
 - While a round is open, Gemini scores new prompts every 10 seconds, in one batch (a few calls a minute however many students), and once more when the round closes; so scores are ready at time-up. It ticks the method's parts (only those that really fit the question), suggests a 0–3 bonus, and writes a one-line comment in the prompt's own language.
 - Until Gemini answers, or if it fails, the word check scores stay in place. The teacher can change anything before publishing; parts the teacher changed by hand are never overwritten.
@@ -65,7 +71,7 @@ These limits live in one browser. The hard backstop is a **monthly spend limit i
 ### 1. Supabase (free)
 1. Create a project at [supabase.com](https://supabase.com). Pick the Mumbai or Singapore region.
 2. Open **SQL Editor → New query**. Paste all of [`supabase/schema.sql`](supabase/schema.sql). Change `your-email@example.com` on the last line to your email, then **Run**.
-   Set up before the updates? Run [`supabase/002_methods.sql`](supabase/002_methods.sql), then [`supabase/003_ai_feedback.sql`](supabase/003_ai_feedback.sql), once each, instead.
+   Set up before the updates? Run [`supabase/002_methods.sql`](supabase/002_methods.sql), then [`supabase/003_ai_feedback.sql`](supabase/003_ai_feedback.sql), then [`supabase/004_question_categories.sql`](supabase/004_question_categories.sql), once each, instead.
 3. Open **Authentication → Users → Add user → Create new user**. Enter the same email and a password, and tick **Auto Confirm User**.
 4. Optional: in **Authentication → Sign In / Providers**, turn off **Allow new users to sign up**. Only emails in the `teachers` table can run the game anyway.
 5. Open **Project Settings → API** (or **Data API**). Copy the **Project URL** and the **anon public** key.
@@ -83,11 +89,11 @@ Open `/teacher` on your laptop and the student link on two phones. Start a 1-min
 ## Running the class
 
 1. On the laptop, open `/teacher` → **Projector** → **Full screen**. Students scan the QR code and type their names.
-2. In **Run the game**, pick a question (or type one), a prompting method and the time, then press **Start round**.
+2. In **Game**, pick a question (or type one), a prompting method and the time, then press **Start round**.
 3. Prompts arrive as they're sent. Use **+30 seconds** or **End now** if needed.
 4. When time's up, check the auto-ticked parts, add bonuses, and press **Publish scores to everyone**.
 5. The projector shows the three best prompts. Read them aloud: that's the lesson.
-6. Before the next class, use **Clear all rounds and scores**. The questions stay.
+6. Before the next class, use **Settings → Clear all rounds and scores**. The questions stay.
 
 Each phone can send one prompt per round. Rounds can last 1, 2, 3 or 5 minutes. The countdown uses the server's clock, so phones with the wrong time still see the right countdown.
 
